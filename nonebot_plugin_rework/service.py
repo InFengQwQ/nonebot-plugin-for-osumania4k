@@ -552,18 +552,16 @@ class ReworkService:
             )
 
         if len(items) != 3 and not self.cfg.output.send_as_forward:
-            logger.info("%s 逐条发送 %d 张图片（合并转发已关闭）", tag, len(items))
-            for item in items:
-                await bot.send(event, self._result_message(item))
+            logger.info("%s 合并发送 %d 张结果（合并转发已关闭）", tag, len(items))
+            await bot.send(event, self._combined_message(items))
             return
 
         logger.info("%s 发送合并转发：%d 张结果", tag, len(nodes))
         try:
             await self._send_forward(bot, event, nodes)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("%s 合并转发发送失败，改为逐条发送：%s", tag, exc)
-            for item in items:
-                await bot.send(event, self._result_message(item))
+            logger.warning("%s 合并转发发送失败，改为单条消息合并发送：%s", tag, exc)
+            await bot.send(event, self._combined_message(items))
         else:
             logger.info("%s 合并转发已发送", tag)
 
@@ -613,6 +611,12 @@ class ReworkService:
         if item.png:
             return Message(MessageSegment.image(item.png))
         return Message(MessageSegment.text(item.error or "分析失败"))
+
+    def _combined_message(self, items: list[ResultItem]) -> Message:
+        message = Message()
+        for item in items:
+            message.extend(self._result_message(item))
+        return message
 
     def _temp_path(self, name: str, suffix: str) -> Path:
         safe = re.sub(r"[^\w\u4e00-\u9fff.\[\]()\-\s]+", "_", name)[:80] or "beatmap"
