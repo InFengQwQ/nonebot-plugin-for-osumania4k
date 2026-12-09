@@ -8,6 +8,7 @@ import itertools
 import logging
 import re
 import time
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -332,11 +333,18 @@ class ReworkService:
 
         # 回复文件
         logger.info("%s 解析回复消息中的附件…", tag)
-        files = await self._files_from_reply(bot, event, tag)
-        if not files:
-            return []
         beatmaps: list[BeatmapFile] = []
-        for filename, data in files:
+        has_files = False
+        async for filename, url in self._files_from_reply(bot, event, tag):
+            has_files = True
+            logger.info("%s 下载附件 %s …", tag, filename)
+            max_bytes = (
+                MAX_RMSTZ_FILE_BYTES
+                if Path(filename).suffix.lower() in SUPPORTED_CHART_SUFFIXES
+                else None
+            )
+            data = await self._download(url, max_bytes=max_bytes)
+            logger.info("%s 附件 %s 下载完成：%.1f KB", tag, filename, len(data) / 1024)
             remaining = self.cfg.osu.max_beatmaps_per_pack - len(beatmaps)
             extracted = await self._beatmaps_from_attachment(
                 filename,
@@ -345,6 +353,9 @@ class ReworkService:
             )
             logger.info("%s 附件 %s：%d 字节 -> %d 张谱面", tag, filename, len(data), len(extracted))
             beatmaps.extend(extracted)
+            del data
+        if not has_files:
+            return []
         limit = self.cfg.osu.max_beatmaps_per_pack
         if len(beatmaps) > limit:
             raise OsuSourceError(f"文件包含 {len(beatmaps)} 张谱面，超过单次上限 {limit} 张。")
@@ -371,13 +382,12 @@ class ReworkService:
 
     async def _files_from_reply(
         self, bot: Bot, event: MessageEvent, tag: str
-    ) -> list[tuple[str, bytes | bytearray]]:
+    ) -> AsyncIterator[tuple[str, str]]:
         reply = event.reply
         if reply is None:
             logger.info("%s 未检测到回复消息", tag)
-            return []
+            return
 
-        results: list[tuple[str, bytes | bytearray]] = []
         for segment in reply.message:
             if segment.type != "file":
                 continue
@@ -412,16 +422,7 @@ class ReworkService:
             if not url:
                 logger.warning("%s 附件 %s 没有可用的下载地址，已跳过", tag, filename)
                 continue
-            logger.info("%s 下载附件 %s …", tag, filename)
-            max_bytes = (
-                MAX_RMSTZ_FILE_BYTES
-                if Path(filename).suffix.lower() in SUPPORTED_CHART_SUFFIXES
-                else None
-            )
-            data = await self._download(url, max_bytes=max_bytes)
-            logger.info("%s 附件 %s 下载完成：%.1f KB", tag, filename, len(data) / 1024)
-            results.append((filename, data))
-        return results
+            yield filename, str(url)
 
     async def _download(
         self,

@@ -64,49 +64,56 @@ async ({ filename, token, maxCharts, o2jamBaseBpm }) => {
   }
   const buffer = new Uint8Array(await response.arrayBuffer());
 
-  window.Data = null;
-  window.Assign = {};
-  document.getElementById("selectMst").value = "log";
+  try {
+    window.Data = null;
+    window.Info = null;
+    window.Assign = {};
+    document.getElementById("selectMst").value = "log";
 
-  const input = new FileInfo(filename, buffer);
-  if (input.ext === "txt" && input.type === "o2jam") {
-    if (!Number.isFinite(o2jamBaseBpm) || o2jamBaseBpm <= 0) {
-      return { error: "O2Jam .txt 谱面需要配置 REWORK_O2JAM_BASE_BPM。" };
+    const input = new FileInfo(filename, buffer);
+    if (input.ext === "txt" && input.type === "o2jam") {
+      if (!Number.isFinite(o2jamBaseBpm) || o2jamBaseBpm <= 0) {
+        return { error: "O2Jam .txt 谱面需要配置 REWORK_O2JAM_BASE_BPM。" };
+      }
+      window.Info = input;
+      window.Assign = { BaseBPM: o2jamBaseBpm };
+      await NewMst();
+    } else {
+      await ReadBuffer([{ name: filename, buffer }]);
     }
-    window.Info = input;
-    window.Assign = { BaseBPM: o2jamBaseBpm };
-    await NewMst();
-  } else {
-    await ReadBuffer([{ name: filename, buffer }]);
-  }
 
-  if (!window.Data || !Data.IsValid) {
-    return { error: "rmstZ 未能识别该谱面。" };
-  }
-
-  const names = Data.GetValue("nameList") || [];
-  if (names.length === 0) {
-    return { error: "该文件中没有可转换的谱面。" };
-  }
-  if (maxCharts !== null && names.length > maxCharts) {
-    return { error: `该文件包含 ${names.length} 张谱面，剩余处理上限为 ${maxCharts} 张。` };
-  }
-
-  document.getElementById("selectMst").value = "osu";
-  document.getElementById("selectMstosu").value = "mania";
-
-  const charts = [];
-  for (let index = 0; index < names.length; index += 1) {
-    const text = Data.ToText([index], "osu", "mania");
-    if (typeof text === "string" && text.trim().startsWith("osu file format")) {
-      charts.push({ name: String(names[index]), text });
+    if (!window.Data || !Data.IsValid) {
+      return { error: "rmstZ 未能识别该谱面。" };
     }
-  }
 
-  if (charts.length === 0) {
-    return { error: "rmstZ 没有生成有效的 osu!mania 谱面。" };
+    const names = Data.GetValue("nameList") || [];
+    if (names.length === 0) {
+      return { error: "该文件中没有可转换的谱面。" };
+    }
+    if (maxCharts !== null && names.length > maxCharts) {
+      return { error: `该文件包含 ${names.length} 张谱面，剩余处理上限为 ${maxCharts} 张。` };
+    }
+
+    document.getElementById("selectMst").value = "osu";
+    document.getElementById("selectMstosu").value = "mania";
+
+    const charts = [];
+    for (let index = 0; index < names.length; index += 1) {
+      const text = Data.ToText([index], "osu", "mania");
+      if (typeof text === "string" && text.trim().startsWith("osu file format")) {
+        charts.push({ name: String(names[index]), text });
+      }
+    }
+
+    if (charts.length === 0) {
+      return { error: "rmstZ 没有生成有效的 osu!mania 谱面。" };
+    }
+    return { charts };
+  } finally {
+    window.Data = null;
+    window.Info = null;
+    window.Assign = {};
   }
-  return { charts };
 }
 """
 
