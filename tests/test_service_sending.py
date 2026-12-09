@@ -41,6 +41,25 @@ def make_failed_charts(count: int) -> list[BeatmapFile]:
 
 class ReworkServiceSendingTests(unittest.IsolatedAsyncioTestCase):
     @patch("nonebot_plugin_rework.service.render_error_card", return_value=b"png")
+    async def test_more_than_two_results_use_one_forward_message(self, _render):
+        service = make_service(send_as_forward=True)
+        bot = SimpleNamespace(send=AsyncMock(), call_api=AsyncMock())
+
+        await service._render_and_send(
+            bot,
+            make_event(),
+            make_failed_charts(4),
+            "#test",
+            Command(kind="reply"),
+        )
+
+        bot.call_api.assert_awaited_once()
+        action, params = bot.call_api.await_args.args[0], bot.call_api.await_args.kwargs
+        self.assertEqual(action, "send_private_forward_msg")
+        self.assertEqual(len(params["messages"]), 4)
+        bot.send.assert_not_awaited()
+
+    @patch("nonebot_plugin_rework.service.render_error_card", return_value=b"png")
     async def test_more_than_two_results_without_forward_use_one_message(self, _render):
         service = make_service(send_as_forward=False)
         bot = SimpleNamespace(send=AsyncMock(), call_api=AsyncMock())

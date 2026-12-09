@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,6 +17,10 @@ from .config import OsuConfig
 logger = logging.getLogger(__name__)
 
 OSU_MAGIC = "osu file format"
+ChartData = bytes | bytearray
+ChartConverter = Callable[
+    [str, ChartData, int | None], Awaitable[list["BeatmapFile"]]
+]
 _OSU_URL_RE = re.compile(r"osu\.ppy\.sh/(?:beatmapsets|s)/(\d+)(?:[#/](?:mania|osu|taiko|fruits)?/?(\d+))?")
 _OSU_B_RE = re.compile(r"osu\.ppy\.sh/(?:beatmaps|b)/(\d+)")
 
@@ -110,7 +116,12 @@ async def fetch_beatmap(
 
 
 async def fetch_beatmapset(
-    session: aiohttp.ClientSession, cfg: OsuConfig, set_id: int
+    session: aiohttp.ClientSession,
+    cfg: OsuConfig,
+    set_id: int,
+    *,
+    converter: ChartConverter | None = None,
+    max_charts: int | None = None,
 ) -> list[BeatmapFile]:
     """按谱包 ID 下载 .osz 并解包出全部 .osu。"""
     url = cfg.beatmapset_url.format(id=set_id)
@@ -121,61 +132,77 @@ async def fetch_beatmapset(
     logger.info("  .osz 下载完成：%.1f KB，正在解包…", len(data) / 1024)
     from . import archive  # 局部导入避免循环依赖
 
-    beatmaps = archive.collect_from_zip(data, f"set_{set_id}.osz")
+    beatmaps = await archive.collect_from_zip(
+        data,
+        f"set_{set_id}.osz",
+        converter=converter,
+        max_charts=max_charts,
+    )
     logger.info("  解包完成：%d 张谱面", len(beatmaps))
     return beatmaps
 
 
-def read_local_beatmap(path: str | Path) -> list[BeatmapFile]:
-    """读取本地谱面文件：.osu / .mc / 任意 zip（.osz / .mcz / .zip，可嵌套）。"""
+async def read_local_beatmap(
+    path: str | Path,
+    *,
+    converter: ChartConverter | None = None,
+    max_charts: int | None = None,
+) -> list[BeatmapFile]:
+    """读取本地谱面文件及压缩包中的支持格式。"""
     from . import archive  # 局部导入避免循环依赖
 
     file_path = Path(path)
     if not file_path.exists():
         raise OsuSourceError(f"文件不存在：{file_path}")
 
-    data = file_path.read_bytes()
-    beatmaps = archive.collect(data, file_path.name)
+    from .rhythm import MAX_RMSTZ_FILE_BYTES, SUPPORTED_CHART_SUFFIXES
 
-    # 本地单文件：同目录的背景图
+    if file_path.suffix.lower() in SUPPORTED_CHART_SUFFIXES:
+        file_stat = await asyncio.to_thread(file_path.stat)
+        if file_stat.st_size > MAX_RMSTZ_FILE_BYTES:
+            raise OsuSourceError("谱面文件超过 rmstZ 的 1 GiB 输入上限。")
+
+    data = await asyncio.to_thread(file_path.read_bytes)
+    beatmaps = await archive.collect(
+        data,
+        file_path.name,
+        converter=converter,
+        max_charts=max_charts,
+    )
+
+    # 本地单文件：优先按转换后 .osu 的 Events 查找同目录背景图。
     if not archive.is_zip(data):
-        background = _find_local_background(file_path)
-        if background:
-            for beatmap in beatmaps:
-                if beatmap.background is None:
-                    beatmap.background = background
+        for beatmap in beatmaps:
+            if beatmap.background is None:
+                beatmap.background = await asyncio.to_thread(
+                    _find_local_background,
+                    file_path,
+                    beatmap.text,
+                )
     return beatmaps
 
 
-def _find_local_background(path: Path) -> bytes | None:
-    """为本地 .osu / .mc 找同目录的背景图。"""
-    suffix = path.suffix.lower()
-    if suffix == ".osu":
-        sibling = _find_sibling_background(path)
-        return sibling.read_bytes() if sibling is not None else None
-
-    if suffix == ".mc":
+def _find_local_background(path: Path, osu_text: str = "") -> bytes | None:
+    """按谱面的 osu! 背景事件或 Malody 元数据读取本地背景图。"""
+    if path.suffix.lower() == ".mc":
         try:
             mc = json.loads(decode_osu_text(path.read_bytes()))
         except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-            return None
+            mc = {}
         name = str((mc.get("meta") or {}).get("background") or "")
-        if not name:
-            return None
-        sibling = path.parent / Path(name).name
-        return sibling.read_bytes() if sibling.exists() else None
+        if name:
+            sibling = path.parent / Path(name).name
+            if sibling.is_file():
+                return sibling.read_bytes()
 
-    return None
+    sibling = _find_sibling_background(path.parent, osu_text)
+    return sibling.read_bytes() if sibling is not None else None
 
 
-def _find_sibling_background(osu_path: Path) -> Path | None:
+def _find_sibling_background(parent: Path, osu_text: str) -> Path | None:
     """在同目录寻找谱面引用的背景图（本地谱面文件夹场景）。"""
-    try:
-        text = decode_osu_text(osu_path.read_bytes())
-    except OSError:
-        return None
     section = ""
-    for raw_line in text.splitlines():
+    for raw_line in osu_text.splitlines():
         line = raw_line.strip()
         if line.startswith("[") and line.endswith("]"):
             section = line[1:-1]
@@ -183,7 +210,7 @@ def _find_sibling_background(osu_path: Path) -> Path | None:
         if section == "Events" and line.startswith("0,0,"):
             match = re.search(r'"([^"]+)"', line)
             if match:
-                candidate = osu_path.parent / Path(match.group(1)).name
-                if candidate.exists():
+                candidate = parent / Path(match.group(1)).name
+                if candidate.is_file():
                     return candidate
     return None

@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import secrets
 import tempfile
 import threading
 import sys
@@ -30,8 +31,16 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from .config import RenderConfig
+from .osu_source import BeatmapFile, ChartData
+from .rhythm import (
+    MAX_RMSTZ_FILE_BYTES,
+    RMSTZ_PAGE,
+    RhythmConversionError,
+    convert_to_osu_mania,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +123,8 @@ class RenderState:
     settings_json: str = ""
     reference_metrics_json: str = "{\"sunnyRework\": null, \"sunnyEstDiff\": null, \"osuSr\": null}"
     analysis_options_json: str = "{\"speedRate\": 1, \"odFlag\": null, \"cvtFlag\": null, \"modCodes\": []}"
+    conversion_input: ChartData | None = None
+    conversion_token: str | None = None
 
 
 def _prepare_sibling_toolkit() -> None:
@@ -241,7 +252,38 @@ class _StaticHandler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:  # noqa: N802
-        route = self.path.split("?", 1)[0]
+        route = urlsplit(self.path).path
+
+        if route == "/rework/conversion-input":
+            token = self.headers.get("X-Rework-Conversion-Token", "")
+            if (
+                self.state.conversion_input is not None
+                and self.state.conversion_token is not None
+                and secrets.compare_digest(token, self.state.conversion_token)
+            ):
+                self._send_bytes(self.state.conversion_input, "application/octet-stream")
+            else:
+                self.send_error(404, "no conversion input")
+            return
+
+        if route.startswith("/rmstz/"):
+            filename = route.removeprefix("/rmstz/")
+            if filename not in {"index.html", "addin.js", "search.js"}:
+                self.send_error(404, "not found")
+                return
+            asset = RMSTZ_PAGE.parent / filename
+            try:
+                body = asset.read_bytes()
+            except OSError:
+                self.send_error(404, "not found")
+                return
+            content_type = (
+                "text/html; charset=utf-8"
+                if filename.endswith(".html")
+                else "text/javascript"
+            )
+            self._send_bytes(body, content_type)
+            return
 
         if route == "/files/beatmap/file":
             self._send_bytes(self.state.osu_text.encode("utf-8"), "text/plain; charset=utf-8")
@@ -319,6 +361,7 @@ class Renderer:
         self._playwright: Any = None
         self._browser: Any = None
         self._page: Any = None
+        self._converter_page: Any = None
         self._lock = asyncio.Lock()
 
     # ------------------------------------------------------------------ 设置注入
@@ -374,6 +417,52 @@ class Renderer:
             await self._close_browser()
             raise
 
+    async def convert_to_osu_mania(
+        self,
+        filename: str,
+        data: ChartData,
+        max_charts: int | None = None,
+    ) -> list[BeatmapFile]:
+        """Convert a non-native chart with the bundled rmstZ page."""
+        if len(data) > MAX_RMSTZ_FILE_BYTES:
+            raise RhythmConversionError("谱面文件超过 rmstZ 的 1 GiB 输入上限。")
+        async with self._lock:
+            await self._ensure_browser()
+            page = self._converter_page
+            if page is None or page.is_closed():
+                page = await self._page.context.new_page()
+                try:
+                    await page.goto(
+                        f"{self.base_url.rsplit('/', 1)[0]}/rmstz/index.html",
+                        wait_until="load",
+                        timeout=self.cfg.page_timeout_ms,
+                    )
+                    await page.wait_for_function(
+                        "typeof ReadBuffer === 'function' && typeof Mst === 'function'",
+                        timeout=self.cfg.page_timeout_ms,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    await page.close()
+                    raise RhythmConversionError(
+                        f"加载 rmstZ 转换器失败：{exc}"
+                    ) from exc
+                self._converter_page = page
+            token = secrets.token_urlsafe(32)
+            self._state.conversion_input = data
+            self._state.conversion_token = token
+            try:
+                return await convert_to_osu_mania(
+                    page,
+                    filename,
+                    data,
+                    token,
+                    max_charts,
+                    self.cfg.o2jam_base_bpm,
+                )
+            finally:
+                self._state.conversion_input = None
+                self._state.conversion_token = None
+
     async def _start_browser(self) -> None:
         from playwright.async_api import async_playwright
 
@@ -414,6 +503,7 @@ class Renderer:
         browser, playwright = self._browser, self._playwright
         self._browser = None
         self._page = None
+        self._converter_page = None
         self._playwright = None
         for resource, method in ((browser, "close"), (playwright, "stop")):
             if resource is not None:

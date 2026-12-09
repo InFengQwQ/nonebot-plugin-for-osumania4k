@@ -14,7 +14,7 @@ __plugin_meta__ = PluginMetadata(
         "/rework2 bid<谱面ID> / b<ID>\n"
         "/rework2 sid<谱包ID> / s<ID>\n"
         "/rework2 <osu! 谱面 / 谱包链接>\n"
-        "回复 .osu / .osz / .mc / .mcz / .zip 后发送 /rework2"
+        "回复 .osu / .mc / rmstZ 支持的谱面格式及 zip、osz、mcz 后发送 /rework2"
     ),
     type="application",
     config=Config,
