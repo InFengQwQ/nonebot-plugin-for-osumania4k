@@ -8,6 +8,7 @@ import itertools
 import logging
 import re
 import time
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -28,8 +29,9 @@ from .beatmap import BeatmapInfo, parse_beatmap
 from .cache import ChartCache
 from .config import AppConfig
 from .errorcard import render_error_card
-from .osu_source import BeatmapFile, OsuSourceError
+from .osu_source import BeatmapFile, ChartData, OsuSourceError
 from .renderer import RenderError, Renderer, _prepare_sibling_toolkit
+from .rhythm import MAX_RMSTZ_FILE_BYTES, SUPPORTED_CHART_SUFFIXES
 
 logger = logging.getLogger(__name__)
 
@@ -300,7 +302,13 @@ class ReworkService:
                 return [await osu_source.fetch_beatmap(self._session, self.cfg.osu, command.value)]
 
             logger.info("%s 正在下载谱包 ID=%s …", tag, command.value)
-            beatmaps = await osu_source.fetch_beatmapset(self._session, self.cfg.osu, command.value)
+            beatmaps = await osu_source.fetch_beatmapset(
+                self._session,
+                self.cfg.osu,
+                command.value,
+                converter=self.renderer.convert_to_osu_mania,
+                max_charts=self.cfg.osu.max_beatmaps_per_pack,
+            )
             limit = self.cfg.osu.max_beatmaps_per_pack
             logger.info("%s 谱包解析完成：共 %d 张谱面（上限 %d）", tag, len(beatmaps), limit)
             if len(beatmaps) > limit:
@@ -324,27 +332,57 @@ class ReworkService:
             downloaded = await download_by_cid(command.value, cid_dir)
             if downloaded is None or not downloaded.is_file():
                 raise OsuSourceError(f"获取 Malody CID {command.value} 失败，请检查 CID 是否正确。")
-            beatmaps = osu_source.read_local_beatmap(downloaded)
+            beatmaps = await osu_source.read_local_beatmap(
+                downloaded,
+                converter=self.renderer.convert_to_osu_mania,
+                max_charts=self.cfg.osu.max_beatmaps_per_pack,
+            )
             return beatmaps
 
         # 回复文件
         logger.info("%s 解析回复消息中的附件…", tag)
-        files = await self._files_from_reply(bot, event, tag)
-        if not files:
-            return []
         beatmaps: list[BeatmapFile] = []
-        for filename, data in files:
-            extracted = self._beatmaps_from_attachment(filename, data)
+        has_files = False
+        async for filename, url in self._files_from_reply(bot, event, tag):
+            has_files = True
+            logger.info("%s 下载附件 %s …", tag, filename)
+            max_bytes = (
+                MAX_RMSTZ_FILE_BYTES
+                if Path(filename).suffix.lower() in SUPPORTED_CHART_SUFFIXES
+                else None
+            )
+            data = await self._download(url, max_bytes=max_bytes)
+            logger.info("%s 附件 %s 下载完成：%.1f KB", tag, filename, len(data) / 1024)
+            remaining = self.cfg.osu.max_beatmaps_per_pack - len(beatmaps)
+            extracted = await self._beatmaps_from_attachment(
+                filename,
+                data,
+                max_charts=remaining,
+            )
             logger.info("%s 附件 %s：%d 字节 -> %d 张谱面", tag, filename, len(data), len(extracted))
             beatmaps.extend(extracted)
+            del data
+        if not has_files:
+            return []
         limit = self.cfg.osu.max_beatmaps_per_pack
         if len(beatmaps) > limit:
             raise OsuSourceError(f"文件包含 {len(beatmaps)} 张谱面，超过单次上限 {limit} 张。")
         return beatmaps
 
-    def _beatmaps_from_attachment(self, filename: str, data: bytes) -> list[BeatmapFile]:
-        # 统一交给 archive：.osu / .mc / 任意 zip（.osz / .mcz / .zip，可递归嵌套）
-        beatmaps = archive.collect(data, filename)
+    async def _beatmaps_from_attachment(
+        self,
+        filename: str,
+        data: ChartData,
+        *,
+        max_charts: int | None = None,
+    ) -> list[BeatmapFile]:
+        # 统一交给 archive 处理谱面文件与可递归扫描的容器。
+        beatmaps = await archive.collect(
+            data,
+            filename,
+            converter=self.renderer.convert_to_osu_mania,
+            max_charts=max_charts,
+        )
         for beatmap in beatmaps:
             if beatmap.error:
                 logger.warning("  不可用：%s -> %s", beatmap.display_name, beatmap.error)
@@ -352,13 +390,12 @@ class ReworkService:
 
     async def _files_from_reply(
         self, bot: Bot, event: MessageEvent, tag: str
-    ) -> list[tuple[str, bytes]]:
+    ) -> AsyncIterator[tuple[str, str]]:
         reply = event.reply
         if reply is None:
             logger.info("%s 未检测到回复消息", tag)
-            return []
+            return
 
-        results: list[tuple[str, bytes]] = []
         for segment in reply.message:
             if segment.type != "file":
                 continue
@@ -393,29 +430,46 @@ class ReworkService:
             if not url:
                 logger.warning("%s 附件 %s 没有可用的下载地址，已跳过", tag, filename)
                 continue
-            logger.info("%s 下载附件 %s …", tag, filename)
-            data = await self._download(url)
-            logger.info("%s 附件 %s 下载完成：%.1f KB", tag, filename, len(data) / 1024)
-            results.append((filename, data))
-        return results
+            yield filename, str(url)
 
-    async def _download(self, url: str) -> bytes:
+    async def _download(
+        self,
+        url: str,
+        *,
+        max_bytes: int | None = None,
+    ) -> bytes | bytearray:
         if url.startswith("file://"):
             parsed = urlparse(url)
             raw_path = unquote(parsed.path)
             if parsed.netloc:
                 raw_path = f"//{parsed.netloc}{raw_path}"
-            return await asyncio.to_thread(Path(url2pathname(raw_path)).read_bytes)
+            path = Path(url2pathname(raw_path))
+            if max_bytes is not None:
+                file_stat = await asyncio.to_thread(path.stat)
+                if file_stat.st_size > max_bytes:
+                    raise OsuSourceError("谱面文件超过 rmstZ 的 1 GiB 输入上限。")
+            return await asyncio.to_thread(path.read_bytes)
         assert self._session is not None
         timeout = aiohttp.ClientTimeout(total=self.cfg.osu.timeout_sec)
         async with self._session.get(
             url, headers={"Range": "bytes=0-0"}, timeout=timeout
         ) as resp:
             if resp.status == 200:
+                if max_bytes is not None:
+                    if resp.content_length is not None and resp.content_length > max_bytes:
+                        raise OsuSourceError("谱面文件超过 rmstZ 的 1 GiB 输入上限。")
+                    data = bytearray()
+                    async for chunk in resp.content.iter_chunked(64 * 1024):
+                        if len(data) + len(chunk) > max_bytes:
+                            raise OsuSourceError("谱面文件超过 rmstZ 的 1 GiB 输入上限。")
+                        data.extend(chunk)
+                    return data
                 return await resp.read()
             if resp.status != 206:
                 raise OsuSourceError(f"下载附件失败（HTTP {resp.status}）。")
             total = _content_range_total(resp.headers.get("Content-Range", ""))
+        if max_bytes is not None and total > max_bytes:
+            raise OsuSourceError("谱面文件超过 rmstZ 的 1 GiB 输入上限。")
         if total <= _PARALLEL_MIN_BYTES:
             async with self._session.get(url, timeout=timeout) as resp:
                 if resp.status != 200:
@@ -605,18 +659,16 @@ class ReworkService:
             )
 
         if len(items) != 3 and not self.cfg.output.send_as_forward:
-            logger.info("%s 逐条发送 %d 张图片（合并转发已关闭）", tag, len(items))
-            for item in items:
-                await bot.send(event, self._result_message(item))
+            logger.info("%s 合并发送 %d 张结果（合并转发已关闭）", tag, len(items))
+            await bot.send(event, self._combined_message(items))
             return
 
         logger.info("%s 发送合并转发：%d 张结果", tag, len(nodes))
         try:
             await self._send_forward(bot, event, nodes)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("%s 合并转发发送失败，改为逐条发送：%s", tag, exc)
-            for item in items:
-                await bot.send(event, self._result_message(item))
+            logger.warning("%s 合并转发发送失败，改为单条消息合并发送：%s", tag, exc)
+            await bot.send(event, self._combined_message(items))
         else:
             logger.info("%s 合并转发已发送", tag)
 
@@ -666,6 +718,12 @@ class ReworkService:
         if item.png:
             return Message(MessageSegment.image(item.png))
         return Message(MessageSegment.text(item.error or "分析失败"))
+
+    def _combined_message(self, items: list[ResultItem]) -> Message:
+        message = Message()
+        for item in items:
+            message.extend(self._result_message(item))
+        return message
 
     def _temp_path(self, name: str, suffix: str) -> Path:
         safe = re.sub(r"[^\w\u4e00-\u9fff.\[\]()\-\s]+", "_", name)[:80] or "beatmap"

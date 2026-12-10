@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .osu_source import OsuSourceError, decode_osu_text
+from .osu_source import ChartData, OsuSourceError, decode_osu_text
 
 logger = logging.getLogger(__name__)
 
@@ -424,13 +424,13 @@ def background_name_of(mc: dict[str, Any]) -> str:
     return Path(name).name if name else ""
 
 
-def is_malody_payload(data: bytes) -> bool:
+def is_malody_payload(data: ChartData) -> bool:
     """内容嗅探：Malody 的 .mc 是 JSON 且带 meta/time/note 结构。"""
     head = data.lstrip()[:1]
     if head not in (b"{", b"["):
         return False
     try:
-        obj = json.loads(decode_osu_text(data[:200000]))
+        obj = json.loads(decode_osu_text(bytes(data[:200000])))
     except (json.JSONDecodeError, UnicodeDecodeError):
         return False
     return isinstance(obj, dict) and "note" in obj and ("meta" in obj or "time" in obj)

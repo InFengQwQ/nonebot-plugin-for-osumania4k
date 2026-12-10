@@ -18,11 +18,15 @@ ManiaMapAnalyser 前端插件，无需另外准备 tosu 环境即可独立运行
 | `/rework2 bid<谱面ID>` / `b<ID>` | 同上（`bid`、`b` 与数字之间可省略空格，写 `bid 123` 亦可） |
 | `/rework2 sid<谱包ID>` / `s<ID>` | 分析整个谱包；两张结果分开发图，三张结果以合并转发（聊天记录）发送 |
 | `/rework2 <osu! 链接>` | 支持 `osu.ppy.sh/beatmapsets/...`、`/beatmaps/...`、`/b/...`、`/s/...` |
-| 回复谱面文件并发送 `/rework2` | 支持 `.osu` / `.osz` / `.mc` / `.mcz`，以及任意 `.zip`（可嵌套） |
+| 回复谱面文件并发送 `/rework2` | 支持 `.osu` / `.mc`、rmstZ 可转换格式，以及 `.osz` / `.mcz` / `.zip`（可嵌套） |
 
 **容器读取**：`.osz` / `.mcz` / `.zip` 统一按 zip 处理，递归遍历包内所有目录，
-收集 `.osu`、`.mc`，并对嵌套压缩包继续展开（最多 4 层，含条目数与解压体积上限）。
-同一包内重复的谱面会按内容去重。
+收集 `.osu`、`.mc` 和 rmstZ 支持的谱面格式，并对嵌套压缩包继续展开（最多 4 层，含条目数与解压体积上限）。
+rmstZ 格式会先转换为 osu!mania，再交给渲染器；同一包内重复的谱面会按内容去重。
+
+**其他格式转换**：复用随插件打包的 rmstZ 20221022 页面，支持 VOS/VOW、BMS 系列、DTX、StepMania、DWI、KSF、TJA、O2Jam、VOX/KSH、Cytus、Musync、Deemo、Muse Dash、Arcaea AFF、DRB、MMG、MST、MIDI，以及页面支持的 XML 变体。转换规则和限制与 [rmstZ 20221022](https://lrfasd.github.io/rmstZ/rmstZ_20221022.html) 一致。
+
+O2Jam `.txt` 谱面需要配置 `REWORK_O2JAM_BASE_BPM`，填写该谱面的基准 BPM。
 
 **Malody 支持**：`.mc` / `.mcz` 的 Key 模式会先校验轨道数（1–18K），再转换为一份临时
 `.osu`（物件时间戳保留浮点毫秒）后交给渲染器；非 Key 模式不由聊天插件转换。
@@ -152,6 +156,7 @@ COMMAND_START=["/"]
 | `REWORK_DEVICE_SCALE_FACTOR` | `2` | 截图倍率，2 = 二倍图 |
 | `REWORK_PAGE_TIMEOUT_MS` | `180000` | 页面加载 / 分析超时 |
 | `REWORK_SETTLE_MS` | `1500` | 分析完成后等待动画结束的时间 |
+| `REWORK_O2JAM_BASE_BPM` | 未设置 | O2Jam `.txt` 谱面所需的基准 BPM |
 | `REWORK_BEATMAP_URL` | `https://osu.direct/api/osu/{id}` | 谱面下载地址模板 |
 | `REWORK_BEATMAPSET_URL` | `https://osu.direct/api/d/{id}` | 谱包下载地址模板 |
 | `REWORK_USER_AGENT` | `nonebot-plugin-rework/1.0` | 下载请求 UA |

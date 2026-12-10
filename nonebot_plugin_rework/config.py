@@ -29,6 +29,7 @@ class Config(BaseModel):
     rework_device_scale_factor: int = 2
     rework_page_timeout_ms: int = 180000
     rework_settle_ms: int = 1500
+    rework_o2jam_base_bpm: float | None = None
 
     # 谱面来源；空格或逗号分隔多个镜像，按顺序尝试
     rework_beatmap_url: str = "https://osu.ppy.sh/osu/{id}"
@@ -65,6 +66,7 @@ class RenderConfig:
     device_scale_factor: int = 2
     page_timeout_ms: int = 180000
     settle_ms: int = 1500
+    o2jam_base_bpm: float | None = None
 
 
 @dataclass
@@ -140,6 +142,7 @@ def build_runtime_config(config: Config) -> AppConfig:
             device_scale_factor=max(1, int(config.rework_device_scale_factor)),
             page_timeout_ms=max(1000, int(config.rework_page_timeout_ms)),
             settle_ms=max(0, int(config.rework_settle_ms)),
+            o2jam_base_bpm=config.rework_o2jam_base_bpm,
         ),
         osu=OsuConfig(
             beatmap_url=config.rework_beatmap_url,

@@ -26,13 +26,16 @@ from nonebot_plugin_rework.renderer import Renderer
 
 
 async def render(source: str, out: str, cfg: AppConfig) -> int:
-    beatmaps = read_local_beatmap(source)
     out_path = Path(out)
 
     renderer = Renderer(cfg.render)
     await renderer.start()
     exit_code = 0
     try:
+        beatmaps = await read_local_beatmap(
+            source,
+            converter=renderer.convert_to_osu_mania,
+        )
         for index, beatmap in enumerate(beatmaps, 1):
             name = beatmap.display_name
             if beatmap.error:
@@ -64,7 +67,7 @@ async def render(source: str, out: str, cfg: AppConfig) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="离线渲染 Rework 分析卡片")
-    parser.add_argument("source", help=".osu / .osz / .mc / .mcz / .zip")
+    parser.add_argument("source", help="osu!、Malody、rmstZ 支持格式或 zip/osz/mcz")
     parser.add_argument("--out", default="sample.png", help="输出 PNG 或目录")
     parser.add_argument("--port", type=int, help="覆盖本地静态服务端口")
     parser.add_argument("--browser-channel", help="覆盖浏览器 channel（如 msedge，留空用内置 Chromium）")

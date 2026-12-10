@@ -23,7 +23,7 @@ include-package-data = true
 include = ["nonebot_plugin_rework*"]
 
 [tool.setuptools.package-data]
-nonebot_plugin_rework = ["tosu_plugin/**/*", "tosu_plugin/*"]
+nonebot_plugin_rework = ["tosu_plugin/**/*", "tosu_plugin/*", "rmstz/*"]
 
 [tool.nonebot]
 adapters = [{ name = "OneBot V11", module_name = "nonebot.adapters.onebot.v11" }]
