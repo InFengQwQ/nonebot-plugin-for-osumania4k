@@ -39,12 +39,13 @@ function readLegacyObjects(chart, speedRate) {
     const fields = line.split(",");
     if (fields.length < 5) continue;
     const x = finiteNumber(fields[0], integer);
-    const start = finiteNumber(fields[2]) / speedRate;
+    const startMs = finiteNumber(fields[2]);
+    const start = startMs / speedRate;
     const type = finiteNumber(fields[3], integer);
     const end = type & 128 ? finiteNumber(fields[5]?.split(":")[0]) / speedRate : start;
     if (!Number.isFinite(start) || !Number.isFinite(end)) throw new RangeError("Invalid Mania timing.");
     const lane = Math.min(keys - 1, Math.max(0, Math.floor(x * keys / 512)));
-    notes.push({start, end, lane});
+    notes.push({start, end, lane, startMs});
   }
   if (mode !== 3 || (keys < 1 || keys > maxKeys) || !notes.length) {
     throw new RangeError("Reference scoring requires a nonempty Mania chart with 1–18 keys.");
@@ -106,6 +107,25 @@ export function calculateOsuSr(chart, speedRate = 1) {
   return scoreOsuSr(readLegacyObjects(chart, speedRate));
 }
 
+function keepsAllSunnyColumns({ keys, notes }, speedRate) {
+  // The Python scorer drops the first scaled (time, column) pair, then indexes
+  // all columns. Missing columns make its Sunny result unavailable.
+  const scale = 1 / speedRate;
+  const counts = Array(keys).fill(0);
+  let firstTime = Infinity;
+  let firstLane = keys;
+  for (const { startMs, lane } of notes) {
+    const time = Math.floor(Math.trunc(startMs) * scale);
+    if (time < firstTime || (time === firstTime && lane < firstLane)) {
+      firstTime = time;
+      firstLane = lane;
+    }
+    counts[lane]++;
+  }
+  counts[firstLane]--;
+  return !counts.includes(0);
+}
+
 // Raw reference values; rounding and labels on the image belong to the caller.
 export function scoreReferences(chart, { speedRate = 1, odFlag = null, cvtFlag = null, modCodes = [] } = {}) {
   if (odFlag !== null || cvtFlag !== null || !Array.isArray(modCodes) || modCodes.length) {
@@ -116,7 +136,7 @@ export function scoreReferences(chart, { speedRate = 1, odFlag = null, cvtFlag =
   const osuSr = scoreOsuSr(parsed);
   // The pinned Python Sunny coefficient matrix stops at 10K. Its JS counterpart
   // can estimate higher key counts, but the legacy reference reports those as unavailable.
-  if (parsed.notes.length === 1 || parsed.keys > maxLegacySunnyKeys) {
+  if (parsed.notes.length === 1 || parsed.keys > maxLegacySunnyKeys || !keepsAllSunnyColumns(parsed, speedRate)) {
     return { sunnyRework: null, sunnyEstDiff: null, osuSr };
   }
   try {

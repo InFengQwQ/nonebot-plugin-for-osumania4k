@@ -153,3 +153,27 @@ test("unsupported input and options fail explicitly", () => {
   assert.throws(() => scoreReferences(chart, { cvtFlag: "IN" }), /conversions/);
   assert.throws(() => scoreReferences(chart, { modCodes: ["MR"] }), /mods/);
 });
+
+test("Sunny availability follows occupied columns after dropping the earliest note", () => {
+  const sparse = fixture(4, "rice").split("\n")
+    .filter(row => !/^\d+,192,/.test(row) || row.startsWith("64,"))
+    .join("\n");
+  const firstOnly = fixture(5, "rice").split("\n")
+    .filter(row => !row.startsWith("51,") || row.startsWith("51,192,1000,"))
+    .join("\n");
+  const firstTie = header(2) + "384,192,1000,1,0,0:0:0:0:\n128,192,1000,1,0,0:0:0:0:\n";
+  const sparseScore = scoreReferences(sparse);
+  assert.equal(sparseScore.sunnyRework, null);
+  assert.equal(sparseScore.sunnyEstDiff, null);
+  assert.ok(Math.abs(sparseScore.osuSr - 0.9542487004749486) <= 1e-10);
+  assert.equal(scoreReferences(firstOnly).sunnyRework, null);
+  assert.ok(Math.abs(scoreReferences(firstOnly).osuSr - 1.5964604420633508) <= 1e-10);
+  const keepsBoth = scoreReferences(firstTie + "128,192,1400,1,0,0:0:0:0:\n");
+  assert.ok(Math.abs(keepsBoth.sunnyRework - 0.0038565188149174553) <= 1e-10);
+  assert.equal(keepsBoth.sunnyEstDiff, "Unsupported");
+  const dropsEarlierLane = scoreReferences(firstTie + "384,192,1400,1,0,0:0:0:0:\n");
+  assert.equal(dropsEarlierLane.sunnyRework, null);
+  assert.equal(dropsEarlierLane.sunnyEstDiff, null);
+  assert.ok(Math.abs(keepsBoth.osuSr - 0.18403115606997045) <= 1e-10);
+  assert.equal(dropsEarlierLane.osuSr, keepsBoth.osuSr);
+});
