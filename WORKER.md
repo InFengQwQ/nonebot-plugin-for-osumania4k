@@ -6,7 +6,7 @@
 
 ## 参考评分
 
-`js/worker/references.mjs`（相对于 `nonebot_plugin_rework/tosu_plugin/`）提供 `scoreReferences(osuText, { speedRate })`，返回原始 `sunnyRework`、`sunnyEstDiff` 和 `osuSr`。它接受非空 4K、6K、7K Mania 谱面及正倍速，不接收 OD 覆盖、Mods 或转谱选项。单物件谱维持旧版 Sunny 的空值。调用方负责处理图像和展示舍入。
+`js/worker/references.mjs`（相对于 `nonebot_plugin_rework/tosu_plugin/`）提供 `scoreReferences(osuText, { speedRate })`，返回原始 `sunnyRework`、`sunnyEstDiff` 和 `osuSr`。它接受非空 1–18K Mania 谱面及正倍速，不接收 OD 覆盖、Mods 或转谱选项。单物件谱和 11–18K 谱保留旧版的 Sunny 空值，OsuSR 仍可计算。有 Sunny 分数的谱中，4K/5K/6K/7K/9K 查旧段位表，其他键数维持 `Unsupported` 标签。调用方负责处理图像和展示舍入。
 
 - Baka `66fc4d5` 锁定工具箱 [`d6d6d7e`](https://github.com/InFengQwQ/nonebot-plugin-osumania-toolkit/tree/d6d6d7ee30b3bb83d781549016b7ac36892bd311)。OsuSR 按其 `algorithm/official.py` 移植，不改用新版 lazer 或外部 WASM，Sunny 保留本仓原评分器并按同一工具箱的 `data/intervals.py` 查段位。工具箱上游见 [LeoBlackMT/nonebot-plugin-osumania-toolkit](https://github.com/LeoBlackMT/nonebot-plugin-osumania-toolkit) 及 [MIT 告示](TOOLKIT-LICENSE)。该告示不重新授权原 Rework 代码。
-- `node --test tests-js/references.test.mjs` 覆盖 4K/6K/7K 各三类谱和 0.75/1/1.5 倍速，使用已锁 Python 评分的 27 份基准，另测单物件空值和不支持的选项。该校验不证明 Cloudflare 免费档 CPU 性能。
+- `node --test tests-js/references.test.mjs` 覆盖 1K/2K/4K/5K/6K/7K/8K/9K/10K/16K/18K 谱面和 0.75/1/1.5 倍速，使用已锁 Python 评分的 96 份基准，另测单物件空值和不支持的选项。该校验不证明 Cloudflare 免费档 CPU 性能。

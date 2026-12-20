@@ -446,6 +446,103 @@ const tables = {
       [10.5278,10.666,"LN Stellium high"],
     ],
   },
+  5: {
+    RC: [
+      [3.236,3.3457,"Pal 0 low"],
+      [3.3457,3.4554,"Pal 0 mid/low"],
+      [3.4554,3.5651,"Pal 0 mid"],
+      [3.5651,3.6748,"Pal 0 mid/high"],
+      [3.6748,3.7845,"Pal 0 high"],
+      [3.7845,3.8736,"Pal 1 low"],
+      [3.8736,3.9628,"Pal 1 mid/low"],
+      [3.9628,4.0519,"Pal 1 mid"],
+      [4.0519,4.141,"Pal 1 mid/high"],
+      [4.141,4.2302,"Pal 1 high"],
+      [4.2302,4.3339,"Pal 2 low"],
+      [4.3339,4.4377,"Pal 2 mid/low"],
+      [4.4377,4.5414,"Pal 2 mid"],
+      [4.5414,4.6452,"Pal 2 mid/high"],
+      [4.6452,4.7489,"Pal 2 high"],
+      [4.7489,4.8701,"Pal 3 low"],
+      [4.8701,4.9913,"Pal 3 mid/low"],
+      [4.9913,5.1124,"Pal 3 mid"],
+      [5.1124,5.2336,"Pal 3 mid/high"],
+      [5.2336,5.3548,"Pal 3 high"],
+      [5.3548,5.419,"Pal 4 low"],
+      [5.419,5.4832,"Pal 4 mid/low"],
+      [5.4832,5.5474,"Pal 4 mid"],
+      [5.5474,5.6115,"Pal 4 mid/high"],
+      [5.6115,5.6757,"Pal 4 high"],
+      [5.6757,5.7386,"Pal 5 low"],
+      [5.7386,5.8015,"Pal 5 mid/low"],
+      [5.8015,5.8644,"Pal 5 mid"],
+      [5.8644,5.9273,"Pal 5 mid/high"],
+      [5.9273,5.9902,"Pal 5 high"],
+      [5.9902,6.0519,"Pal 6 low"],
+      [6.0519,6.1136,"Pal 6 mid/low"],
+      [6.1136,6.1753,"Pal 6 mid"],
+      [6.1753,6.237,"Pal 6 mid/high"],
+      [6.237,6.2987,"Pal 6 high"],
+      [6.2987,6.3473,"Pal 7 low"],
+      [6.3473,6.396,"Pal 7 mid/low"],
+      [6.396,6.4447,"Pal 7 mid"],
+      [6.4447,6.4934,"Pal 7 mid/high"],
+      [6.4934,6.5421,"Pal 7 high"],
+      [6.5421,6.6217,"Pal 8 low"],
+      [6.6217,6.7013,"Pal 8 mid/low"],
+      [6.7013,6.7809,"Pal 8 mid"],
+      [6.7809,6.8605,"Pal 8 mid/high"],
+      [6.8605,6.94,"Pal 8 high"],
+      [6.94,6.9915,"Pal 9 low"],
+      [6.9915,7.0429,"Pal 9 mid/low"],
+      [7.0429,7.0943,"Pal 9 mid"],
+      [7.0943,7.1458,"Pal 9 mid/high"],
+      [7.1458,7.1972,"Pal 9 high"],
+      [7.1972,7.2319,"Pal 10 low"],
+      [7.2319,7.2665,"Pal 10 mid/low"],
+      [7.2665,7.3012,"Pal 10 mid"],
+      [7.3012,7.3359,"Pal 10 mid/high"],
+      [7.3359,7.3706,"Pal 10 high"],
+      [7.3706,7.397,"Pal 11 low"],
+      [7.397,7.4234,"Pal 11 mid/low"],
+      [7.4234,7.4499,"Pal 11 mid"],
+      [7.4499,7.4763,"Pal 11 mid/high"],
+      [7.4763,7.5027,"Pal 11 high"],
+      [7.5027,7.5633,"Pal 12 low"],
+      [7.5633,7.6238,"Pal 12 mid/low"],
+      [7.6238,7.6844,"Pal 12 mid"],
+      [7.6844,7.7449,"Pal 12 mid/high"],
+      [7.7449,7.8055,"Pal 12 high"],
+      [7.8055,7.9247,"Pal 13 low"],
+      [7.9247,8.0438,"Pal 13 mid/low"],
+      [8.0438,8.163,"Pal 13 mid"],
+      [8.163,8.2821,"Pal 13 mid/high"],
+      [8.2821,8.4013,"Pal 13 high"],
+    ],
+  },
+  9: {
+    RC: [
+      [1,1.2713,"Intro 1"],
+      [1.2713,1.5427,"Intro 2"],
+      [1.5427,1.814,"Intro 3"],
+      [1.814,2.0853,"Intro 4"],
+      [2.0853,2.3567,"Intro 5"],
+      [2.3567,2.628,"Intro 6"],
+      [2.628,2.8993,"Intro 7"],
+      [2.8993,3.1707,"Intro 8"],
+      [3.1707,3.442,"Intro 9"],
+      [3.442,3.46,"Regular 0 low"],
+      [3.46,3.479,"Regular 0 mid/low"],
+      [3.479,3.497,"Regular 0 mid"],
+      [3.497,3.516,"Regular 0 mid/high"],
+      [3.516,3.534,"Regular 0 high"],
+      [3.534,3.553,"Regular 1 low"],
+      [3.553,3.571,"Regular 1 mid/low"],
+      [3.571,3.59,"Regular 1 mid"],
+      [3.59,3.608,"Regular 1 mid/high"],
+      [3.608,3.627,"Regular 1 high"],
+    ],
+  },
 };
 
 function intervalLabel(star, table, channel) {
@@ -459,7 +556,20 @@ function intervalLabel(star, table, channel) {
 
 export function sunnyDan(star, lnRatio, keys) {
   const key = tables[keys];
-  if (!key) throw new RangeError("Sunny supports 4K, 6K and 7K Mania here.");
+  if (!key) return "Unsupported";
+  if (keys === 5 || keys === 9) {
+    for (const [lower, upper, label] of key.RC) {
+      if (star >= lower && star <= upper) return label;
+    }
+    if (keys === 5) {
+      if (star < 3.236) return "< Pal 0 low";
+      if (star > 8.4013) return "> Pal 13 high";
+    } else {
+      if (star < 1) return "MMC Intro 1";
+      if (star > 3.627) return ">Regular 1 high";
+    }
+    return "未知RC难度";
+  }
   const rc = intervalLabel(star, key.RC, "RC");
   return lnRatio < 0.15 ? rc : rc + " || " + intervalLabel(star, key.LN, "LN");
 }

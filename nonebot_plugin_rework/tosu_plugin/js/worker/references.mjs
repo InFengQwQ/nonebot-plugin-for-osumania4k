@@ -3,7 +3,8 @@ import { sunnyDan } from "./sunnyDan.mjs";
 
 // Port of the legacy toolkit's algorithm/official.py, not current lazer SR.
 // Source and MIT notice: WORKER.md and TOOLKIT-LICENSE in the repository root.
-const supportedKeys = new Set([4, 6, 7]);
+const maxKeys = 18;
+const maxLegacySunnyKeys = 10;
 const sectionLength = 400;
 const integer = /^[+-]?\d+$/;
 const decimal = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
@@ -45,8 +46,8 @@ function readLegacyObjects(chart, speedRate) {
     const lane = Math.min(keys - 1, Math.max(0, Math.floor(x * keys / 512)));
     notes.push({start, end, lane});
   }
-  if (mode !== 3 || !supportedKeys.has(keys) || !notes.length) {
-    throw new RangeError("Reference scoring requires a nonempty 4K, 6K or 7K Mania chart.");
+  if (mode !== 3 || (keys < 1 || keys > maxKeys) || !notes.length) {
+    throw new RangeError("Reference scoring requires a nonempty Mania chart with 1–18 keys.");
   }
   notes.sort((a, b) => a.start - b.start);
   return { keys, notes };
@@ -113,11 +114,19 @@ export function scoreReferences(chart, { speedRate = 1, odFlag = null, cvtFlag =
   if (!Number.isFinite(speedRate) || speedRate <= 0) throw new RangeError("Invalid speed rate.");
   const parsed = readLegacyObjects(chart, speedRate);
   const osuSr = scoreOsuSr(parsed);
-  if (parsed.notes.length === 1) return { sunnyRework: null, sunnyEstDiff: null, osuSr };
-  const result = calculateSunny(chart, speedRate);
-  if (!Array.isArray(result) || !Number.isFinite(result[0])) {
-    throw new RangeError("Sunny could not score this Mania chart.");
+  // The pinned Python Sunny coefficient matrix stops at 10K. Its JS counterpart
+  // can estimate higher key counts, but the legacy reference reports those as unavailable.
+  if (parsed.notes.length === 1 || parsed.keys > maxLegacySunnyKeys) {
+    return { sunnyRework: null, sunnyEstDiff: null, osuSr };
   }
-  const [sunnyRework, lnRatio, keys] = result;
-  return { sunnyRework, sunnyEstDiff: sunnyDan(sunnyRework, lnRatio, keys), osuSr };
+  try {
+    const result = calculateSunny(chart, speedRate);
+    if (Array.isArray(result) && Number.isFinite(result[0])) {
+      const [sunnyRework, lnRatio, keys] = result;
+      return { sunnyRework, sunnyEstDiff: sunnyDan(sunnyRework, lnRatio, keys), osuSr };
+    }
+  } catch {
+    // A legacy Sunny failure leaves the independently calculated OsuSR visible.
+  }
+  return { sunnyRework: null, sunnyEstDiff: null, osuSr };
 }
